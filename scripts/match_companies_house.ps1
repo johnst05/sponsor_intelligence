@@ -21,21 +21,23 @@ function Normalize-Name($name) {
 
 Write-Host "Step 1: Loading sponsor names..."
 $sponsorNames = @{}
-$sponsorReader = [System.IO.StreamReader]::new($sponsorPath, [System.Text.Encoding]::UTF8)
-$sponsorReader.ReadLine() | Out-Null # skip header
-while (-not $sponsorReader.EndOfStream) {
-    $line = $sponsorReader.ReadLine()
-    # Extract organisation name (first CSV field, may be quoted)
-    $raw = $line.Trim().TrimStart('"')
-    $raw = ($raw -split '","')[0].TrimEnd('"').Trim()
-    if ($raw) {
+Add-Type -AssemblyName Microsoft.VisualBasic
+$sponsorReader = [Microsoft.VisualBasic.FileIO.TextFieldParser]::new($sponsorPath, [System.Text.Encoding]::UTF8)
+try {
+    $sponsorReader.SetDelimiters(',')
+    [void]$sponsorReader.ReadFields() # skip header
+    while (-not $sponsorReader.EndOfData) {
+        $raw = $sponsorReader.ReadFields()[0].Trim()
+        if (-not $raw) { continue }
         $key = Normalize-Name $raw
         if ($key -and -not $sponsorNames.ContainsKey($key)) {
             $sponsorNames[$key] = $raw
         }
     }
 }
-$sponsorReader.Close()
+finally {
+    $sponsorReader.Dispose()
+}
 Write-Host "  Loaded $($sponsorNames.Count) unique normalised sponsor names."
 
 Write-Host "Step 2: Scanning Companies House data for matches..."
