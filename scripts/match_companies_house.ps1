@@ -41,43 +41,39 @@ finally {
 Write-Host "  Loaded $($sponsorNames.Count) unique normalised sponsor names."
 
 Write-Host "Step 2: Scanning Companies House data for matches..."
-$writer = [System.IO.StreamWriter]::new($outputPath, $false, [System.Text.Encoding]::UTF8)
-$writer.WriteLine("organisation_name,company_number,sic_text_1")
-
-$chReader = [System.IO.StreamReader]::new($chPath, [System.Text.Encoding]::UTF8)
-$chReader.ReadLine() | Out-Null # skip header
-
 $matched = 0
 $scanned = 0
+$writer = $null
+$chReader = [Microsoft.VisualBasic.FileIO.TextFieldParser]::new($chPath, [System.Text.Encoding]::UTF8)
+try {
+    $chReader.SetDelimiters(',')
+    [void]$chReader.ReadFields() # skip header
+    $writer = [System.IO.StreamWriter]::new($outputPath, $false, [System.Text.Encoding]::UTF8)
+    $writer.WriteLine("organisation_name,company_number,sic_text_1")
 
-while (-not $chReader.EndOfStream) {
-    $line = $chReader.ReadLine()
-    $scanned++
+    while (-not $chReader.EndOfData) {
+        $fields = $chReader.ReadFields()
+        $scanned++
+        if ($fields.Count -lt 4) { continue }
 
-    # Parse the 4 fields: company_name, company_number, company_status, sic_text_1
-    $fields = $line -split '","'
-    if ($fields.Count -lt 4) { continue }
+        $key = Normalize-Name $fields[0]
+        if ($sponsorNames.ContainsKey($key)) {
+            $sponsorOrgName = $sponsorNames[$key].Replace('"','""')
+            $chNum = $fields[1].Trim().Replace('"','""')
+            $chSicClean = $fields[3].Trim().Replace('"','""')
+            $writer.WriteLine("""$sponsorOrgName"",""$chNum"",""$chSicClean""")
+            $matched++
+        }
 
-    $chName   = $fields[0].TrimStart('"').Trim()
-    $chNum    = $fields[1].Trim()
-    $chSic    = $fields[3].TrimEnd('"').Trim()
-
-    $key = Normalize-Name $chName
-
-    if ($sponsorNames.ContainsKey($key)) {
-        $sponsorOrgName = $sponsorNames[$key].Replace('"','""')
-        $chSicClean = $chSic.Replace('"','""')
-        $writer.WriteLine("""$sponsorOrgName"",""$chNum"",""$chSicClean""")
-        $matched++
-    }
-
-    if ($scanned % 1000000 -eq 0) {
-        Write-Host "  Scanned $scanned CH rows, matched $matched so far..."
+        if ($scanned % 1000000 -eq 0) {
+            Write-Host "  Scanned $scanned CH rows, matched $matched so far..."
+        }
     }
 }
-
-$chReader.Close()
-$writer.Close()
+finally {
+    $chReader.Dispose()
+    if ($writer) { $writer.Dispose() }
+}
 
 $sizeMB = [math]::Round((Get-Item $outputPath).Length / 1MB, 2)
 Write-Host ""
